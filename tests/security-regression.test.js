@@ -19,6 +19,9 @@ assert.match(main, /printWindow\.webContents\.print/);
 assert.doesNotMatch(main, /console\.log\([^;\n]*configSettings\.apiKey/);
 assert.doesNotMatch(main, /console\.log\([^;\n]*configString/);
 assert.strictEqual(manifest.dependencies['electron-updater'], '6.8.12');
-assert.strictEqual(lockfile.dependencies['electron-updater'].version, '6.8.12');
+const electronUpdaterLock = lockfile.packages
+  ? lockfile.packages['node_modules/electron-updater']
+  : lockfile.dependencies['electron-updater'];
+assert.strictEqual(electronUpdaterLock.version, '6.8.12');
 
 console.log('Security regression checks passed.');
