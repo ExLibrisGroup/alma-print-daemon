@@ -27,6 +27,7 @@ let pdfOptions;
 let printOptions;
 
 let mainWindow;
+let printWindow;
 let almaPrinters;
 let almaPrinterQueues;
 let localPrinterList;
@@ -83,6 +84,12 @@ const htmlToPdf = html => {
   })
 }
 
+const loadPrintout = html => {
+  const securityHeader = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; script-src \'none\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'">';
+  const securedHtml = '<!doctype html><html><head>' + securityHeader + '</head><body>' + html + '</body></html>';
+  printWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(securedHtml));
+}
+
 const printDocumentsViaBrowser = async () => {
   console.log ('Entered printDocumentsViaBrowser');
   clearTimeout(timer);
@@ -96,7 +103,7 @@ const printDocumentsViaBrowser = async () => {
       viaBrowserSortPrintouts (); //GitHub issue #10
       notPrinting = false;
       console.log ('Load first document');
-      mainWindow.loadURL('data:text/html;charset=utf-8,'  + encodeURIComponent(printDocs.printout[docIndex].letter));
+      loadPrintout(printDocs.printout[docIndex].letter);
     }
     else {
       notPrinting = true;
@@ -298,10 +305,34 @@ function createWindow () {
     })
 
     mainWindow.webContents.on('did-finish-load', () => {
+      if (usingGlobalConfig && (mainWindow.title.indexOf("Using") == -1)) {
+        mainWindow.title = mainWindow.title + ": Using Global Configuration";
+      }
+    })
+
+    printWindow = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        nodeIntegration: false,
+        nodeIntegrationInWorker: false,
+        contextIsolation: true,
+        enableRemoteModule: false,
+        sandbox: true,
+        webSecurity: true
+      }
+    })
+
+    printWindow.webContents.on('devtools-opened', () => {
+      printWindow.webContents.closeDevTools();
+    })
+    printWindow.webContents.on('new-window', (event) => {
+      event.preventDefault();
+    })
+    printWindow.webContents.on('will-navigate', (event) => {
+      event.preventDefault();
+    })
+    printWindow.webContents.on('did-finish-load', () => {
       if (paused || notPrinting) {
-        if (usingGlobalConfig && (mainWindow.title.indexOf("Using") == -1)) {
-          mainWindow.title = mainWindow.title + ": Using Global Configuration";
-        }
         return;
       }
       console.log ('Document loaded...print it. Document id = ' +  printDocs.printout[docIndex].id);
@@ -310,7 +341,7 @@ function createWindow () {
         getLocalPrinter(printDocs.printout[docIndex].printer.value);
       }
     
-      mainWindow.webContents.print({silent: true, landscape: useLandscape, color: useColor, deviceName: useLocalPrinter}, (success, errorType) => {
+      printWindow.webContents.print({silent: true, landscape: useLandscape, color: useColor, deviceName: useLocalPrinter}, (success, errorType) => {
         if (!success) {
           //Checking success here should work, according to Electron doc...but doesn't...at least not for "invalid deviceName" error.
           console.log ('Printing document failed on ' + useLocalPrinter +  ' with error ' + errorType + '. Skipping to next document.'); 
@@ -331,7 +362,7 @@ function createWindow () {
         }
         if (docIndex < total_record_count && haveDocument) {
           console.log ('More docs....load next one:  ' + docIndex);
-          mainWindow.loadURL('data:text/html;charset=utf-8,'  + encodeURIComponent(printDocs.printout[docIndex].letter));
+          loadPrintout(printDocs.printout[docIndex].letter);
         }
         else {
           notPrinting = true;
@@ -392,6 +423,9 @@ function createWindow () {
     setMenus();
 
     mainWindow.on('close', () => {
+      if (printWindow && !printWindow.isDestroyed()) {
+        printWindow.destroy();
+      }
       app.quit();
     })
   }
@@ -564,7 +598,7 @@ function initConfiguration() {
     if (configSettings.untilTime == undefined)
       configSettings.untilTime = "24:00"
     console.log('Region = ' + configSettings.region);
-    console.log('API Key = ' + configSettings.apiKey);
+    console.log('API Key = hidden');
     console.log('Interval  = ' + configSettings.interval);
     console.log('Auto Start = ' + configSettings.autoStart);
     console.log('Print Daemon Active Hours = ' + configSettings.fromTime + ' to ' + configSettings.untilTime);
@@ -632,7 +666,7 @@ function WriteLog(message) {
 
 //Catch 'save-settings' from renderer
 ipcMain.on('save-settings', function(e, configString){
-  console.log ('from renderer: user saved settings = ' + configString);
+  console.log ('from renderer: user saved configuration settings');
   // Write JSON Alma config file
   try {
     fs.writeFileSync(configFile, configString);
